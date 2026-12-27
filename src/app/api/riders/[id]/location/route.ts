@@ -9,6 +9,7 @@ import {
   toPoint,
 } from "@/lib/challengeDb";
 import { actorRateLimitIdentity, enforceRateLimit } from "@/lib/rateLimit";
+import { runDispatchTick } from "@/lib/dispatchWorker";
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const actor = authActor(req, ["rider", "admin"]);
@@ -32,5 +33,6 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     { $set: { location: toPoint(location), cell: locationCell(location), updatedAt: new Date() } },
     { upsert: true },
   );
+  await runDispatchTick();
   return NextResponse.json({ ok: true });
 }

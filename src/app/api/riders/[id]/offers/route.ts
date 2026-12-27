@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authActor, challengeCollections, jsonError } from "@/lib/challengeDb";
 import { actorRateLimitIdentity, enforceRateLimit } from "@/lib/rateLimit";
+import { runDispatchTick } from "@/lib/dispatchWorker";
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
   const actor = authActor(req);
@@ -10,6 +11,7 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   if (actor.role !== "admin" && actor.id !== params.id) {
     return jsonError("FORBIDDEN", "You cannot view another rider's offers", 403);
   }
+  await runDispatchTick();
   const { offers: offerCollection, batches } = await challengeCollections();
   const offers = await offerCollection.find({
     riderId: params.id,

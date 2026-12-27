@@ -210,13 +210,13 @@ export async function acceptDispatchBatch(
   return null;
 }
 
-export async function recoverDispatchBatches(): Promise<void> {
+export async function recoverDispatchBatches(batchSize = RECOVERY_BATCH_SIZE): Promise<void> {
   const { batches, offers } = await challengeCollections();
   const now = new Date();
   const preparing = await batches.find({
     status: "PREPARING",
     createdAt: { $lte: new Date(now.getTime() - PREPARING_LEASE_MS) },
-  }).limit(RECOVERY_BATCH_SIZE).toArray();
+  }).limit(batchSize).toArray();
   for (const batch of preparing) {
     const rejected = await batches.updateOne(
       { _id: batch._id, status: "PREPARING" },
@@ -226,7 +226,7 @@ export async function recoverDispatchBatches(): Promise<void> {
   }
 
   const expired = await batches.find({ status: "PENDING", expiresAt: { $lte: now } })
-    .limit(RECOVERY_BATCH_SIZE).toArray();
+    .limit(batchSize).toArray();
   for (const batch of expired) {
     const markedExpired = await batches.updateOne(
       { _id: batch._id, status: "PENDING", expiresAt: { $lte: now } },
@@ -238,7 +238,7 @@ export async function recoverDispatchBatches(): Promise<void> {
   const expiredClaims = await batches.find({
     status: "ACCEPTING",
     acceptLeaseUntil: { $lte: now },
-  }).limit(RECOVERY_BATCH_SIZE).toArray();
+  }).limit(batchSize).toArray();
   for (const batch of expiredClaims) {
     const leaseId = randomId("batch_recovery");
     const leaseUntil = new Date(Date.now() + ACCEPT_LEASE_MS);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authActor, challengeCollections, jsonError, OrderStatus, readJsonObject } from "@/lib/challengeDb";
 import { actorRateLimitIdentity, enforceRateLimit } from "@/lib/rateLimit";
 import { rejectPendingDispatchBatch } from "@/lib/dispatchBatches";
+import { runDispatchTick } from "@/lib/dispatchWorker";
 
 export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
   const actor = authActor(req);
@@ -96,6 +97,9 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
       { orderId: order._id, active: true },
       { $set: { active: false, releasedAt: now } },
     );
+  }
+  if (nextStatus === "READY" || nextStatus === "DELIVERED" || nextStatus === "CANCELLED") {
+    await runDispatchTick();
   }
   return NextResponse.json({ id: updatedOrder.id, status: updatedOrder.status, total: updatedOrder.total });
 }

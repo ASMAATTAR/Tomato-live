@@ -123,7 +123,7 @@ export default function TomatoDashboard() {
   const [offers, setOffers] = useState<Offer[]>([])
   const [activeOrderId, setActiveOrderId] = useState('')
   const [tracking, setTracking] = useState<Tracking | null>(null)
-  const [dispatchWorkerOnline, setDispatchWorkerOnline] = useState<boolean | null>(null)
+  const [dispatchBackendReady, setDispatchBackendReady] = useState<boolean | null>(null)
   const [dispatchHealthError, setDispatchHealthError] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -170,13 +170,13 @@ export default function TomatoDashboard() {
       try {
         const result = await api('/api/dispatch/health')
         if (alive) {
-          setDispatchWorkerOnline(result.online)
+          setDispatchBackendReady(result.available)
           setDispatchHealthError('')
         }
       } catch (cause) {
         if (alive) {
-          setDispatchWorkerOnline(null)
-          setDispatchHealthError(cause instanceof Error ? cause.message : 'Dispatch worker health check failed.')
+          setDispatchBackendReady(false)
+          setDispatchHealthError(cause instanceof Error ? cause.message : 'Dispatch backend health check failed.')
         }
       }
     }
@@ -438,7 +438,7 @@ export default function TomatoDashboard() {
     stopLiveSimulation.current = false
     setExecutionMode('live')
     setLiveSimulationRunning(true)
-    setLiveSimulationPhase('Checking dispatch worker…')
+    setLiveSimulationPhase('Checking dispatch backend…')
     setLiveSimulationCustomerId(customer.id)
     setError('')
     setNotice('')
@@ -453,9 +453,9 @@ export default function TomatoDashboard() {
     }
 
     try {
-      const workerHealth = await api('/api/dispatch/health')
-      if (!workerHealth.online) {
-        throw new Error('Dispatch worker is offline. Start `npm run worker:dispatch` in another terminal, then retry.')
+      const backendHealth = await api('/api/dispatch/health')
+      if (!backendHealth.available) {
+        throw new Error('Dispatch backend is unavailable. Check the MongoDB connection and try again.')
       }
       setLiveSimulationPhase('Creating a customer order…')
       const created = await api('/api/orders', customer.token, {
@@ -493,7 +493,7 @@ export default function TomatoDashboard() {
       })
       liveStatus = 'READY'
       setLiveSimulationOrder(order => order ? { ...order, status: liveStatus } : order)
-      setLiveSimulationPhase('Order ready · dispatch worker finding the nearest rider…')
+      setLiveSimulationPhase('Order ready · dispatch backend finding the nearest rider…')
 
       let assignedRider: Actor | null = null
       const dispatchDeadline = Date.now() + 60_000
@@ -527,7 +527,7 @@ export default function TomatoDashboard() {
           break
         }
         if (!assignedRider) {
-          setLiveSimulationPhase('Order ready · waiting for the dispatch worker to offer a nearby rider…')
+          setLiveSimulationPhase('Order ready · waiting for backend dispatch to offer a nearby rider…')
           await pause(1_000)
         }
       }
@@ -624,22 +624,17 @@ export default function TomatoDashboard() {
               <span className="text-sm font-medium text-slate-600">{workspace ? 'Demo workspace online' : 'Connecting to demo workspace'}</span>
             </div>
             <div className="flex items-center gap-2" title={dispatchHealthError || undefined}>
-              <span className={`h-2.5 w-2.5 rounded-full ${dispatchWorkerOnline === true ? 'bg-emerald-500' : dispatchWorkerOnline === false ? 'bg-rose-500' : 'animate-pulse bg-amber-500'}`} />
+              <span className={`h-2.5 w-2.5 rounded-full ${dispatchBackendReady === true ? 'bg-emerald-500' : dispatchBackendReady === false ? 'bg-rose-500' : 'animate-pulse bg-amber-500'}`} />
               <span className="text-sm font-medium text-slate-600">
-                {dispatchHealthError ? 'Dispatch status unavailable' : dispatchWorkerOnline === null ? 'Checking dispatch worker' : dispatchWorkerOnline ? 'Dispatch worker online' : 'Dispatch worker offline'}
+                {dispatchHealthError ? 'Dispatch backend unavailable' : dispatchBackendReady === null ? 'Checking dispatch backend' : 'Dispatch backend ready'}
               </span>
             </div>
           </div>
         </div>
 
-        {dispatchWorkerOnline === false && (
-          <div role="alert" className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            READY orders will not receive offers until the dispatch worker is running. Start <code>npm run worker:dispatch</code> in a second terminal. An offer becomes an assignment only after a rider accepts it.
-          </div>
-        )}
         {dispatchHealthError && (
           <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-            Could not verify dispatch worker status: {dispatchHealthError}
+            Could not verify dispatch backend status: {dispatchHealthError}
           </div>
         )}
 
@@ -969,7 +964,7 @@ export default function TomatoDashboard() {
                       <div><p className="font-semibold">Order {offer.order_id}</p><p className="mt-1 text-xs text-slate-500">Offer {offer.offer_id}</p></div>
                       <button disabled={busy} onClick={() => acceptOffer(offer.offer_id)} className="rounded-xl bg-orange-500 px-4 py-2.5 text-sm font-semibold text-white hover:bg-orange-600 disabled:opacity-50">Accept delivery</button>
                     </div>)}
-                  </div> : <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-500">No offer for this rider. Offers go to one rider at a time; use the rider selector to check other riders. If nobody receives an offer, confirm the dispatch worker is online and riders have sent a location ping within the last 60 seconds.</p>}
+                  </div> : <p className="rounded-xl bg-slate-50 p-5 text-sm text-slate-500">No offer for this rider. Offers go to one rider at a time; use the rider selector to check other riders. If nobody receives an offer, check the dispatch backend status and confirm riders have sent a location ping within the last 60 seconds.</p>}
                 </Panel>
                 <Panel>
                   <h2 className="mb-4 text-lg font-bold">My deliveries</h2>

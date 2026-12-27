@@ -5,6 +5,11 @@ config({ path: ".env.local" });
 const base = process.env.BASE_URL || "http://localhost:3000";
 const testCenter = { lat: 40.7128, lng: -74.0060 };
 
+const dispatchHealth = await request("/api/dispatch/health");
+if (!dispatchHealth.available || dispatchHealth.mode !== "event-driven") {
+  throw new Error("Expected the event-driven dispatch backend to be available");
+}
+
 async function request(path, { method = "GET", token, headers = {}, body } = {}) {
   const response = await fetch(base + path, {
     method,

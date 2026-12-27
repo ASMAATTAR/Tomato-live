@@ -14,15 +14,13 @@ npm install
 Copy-Item .env.example .env.local
 ```
 
-Set `MONGODB_URI`, `JWT_SECRET`, and `SECRET` in `.env.local`. Run the web app and dispatch worker in separate terminals:
+Set `MONGODB_URI`, `JWT_SECRET`, and `SECRET` in `.env.local`. Run the web app:
 
 ```powershell
 npm run dev
 ```
 
-```powershell
-npm run worker:dispatch
-```
+For local continuous dispatch polling, you can optionally run `npm run worker:dispatch` in a second terminal. The application also runs bounded dispatch passes on authenticated backend activity.
 
 Open `http://localhost:3000/docs` for the OpenAPI UI.
 Open `http://localhost:3000` for the operations workspace. Switch between roles using the tabs above the workspace. Manual mode lets you advance the customer, restaurant, and rider steps yourself. Select Live mode and start a live order to run payment, restaurant preparation, real queue dispatch, rider acceptance, five-second moving location pings, and delivery automatically; the live run stays visible when you switch role tabs.
@@ -30,11 +28,11 @@ Open `http://localhost:3000` for the operations workspace. Switch between roles 
 Set `ENABLE_EVAL_ACTORS=true` to enable the evaluation actor and demo workspace routes.
 Set `STRIPE_WEBHOOK_SECRET=whsec_aiopen_r2_test` for signed mock payment tests.
 The UI's demo admin and simulated payment routes are also gated by `ENABLE_EVAL_ACTORS`.
-The dispatch worker is required for READY orders to receive rider offers; it processes durable MongoDB dispatch jobs independently of HTTP requests. The dashboard reports whether its heartbeat is fresh, and Live mode checks worker health before creating an order. In Manual mode, a READY order first receives a 30-second offer; it is assigned only after the offered rider accepts. Use the Rider selector to find which demo rider has the current offer.
+Dispatch runs bounded, event-driven passes when READY orders change, riders update locations, orders are refreshed, and riders check offers. No separate worker is required while the application is active; queued retries and expired-offer cleanup resume on the next backend activity. In Manual mode, a READY order first receives a 30-second offer; it is assigned only after the offered rider accepts. Use the Rider selector to find which demo rider has the current offer.
 
 ### Vercel deployment
 
-Use a MongoDB Atlas URI for `MONGODB_URI`; localhost addresses are not reachable from Vercel. Configure `SECRET`, `JWT_SECRET`, and `NEXTAUTH_URL` in the Vercel project environment. Set `ENABLE_EVAL_ACTORS=true` only when the public demo/test actor routes are needed. Vercel does not run the continuous dispatch worker, so host `npm run worker:dispatch` as a separate background process (for example, on Render or Railway) with the same `MONGODB_URI`.
+Use a MongoDB Atlas URI for `MONGODB_URI`; localhost addresses are not reachable from Vercel. Configure `SECRET`, `JWT_SECRET`, and `NEXTAUTH_URL` in the Vercel project environment. Set `ENABLE_EVAL_ACTORS=true` only when the public demo/test actor routes are needed. Dispatch is triggered by backend requests and does not require a separate worker service. Since Vercel does not keep a process running while the app is idle, queued retries and expired-offer cleanup run when the next relevant API request arrives.
 
 Compatible READY orders from the same restaurant can be offered together when pickups are within 500 m, drop-offs are within 1 km, and a rider has capacity for both. Accepting either offer assigns both orders to that rider. Dispatch prioritizes local zones by READY-order pressure relative to fresh riders with available capacity, while selecting the nearest eligible rider within the dispatch radius.
 Challenge API limits are shared across instances: 300 requests per minute per authenticated actor, 10 per minute per IP for evaluation actor creation, 30 per minute per IP for the demo workspace, and 300 per minute per IP for signed payment webhooks. Limited requests return the standard error body with HTTP 429 and a `Retry-After` header. These limits allow the default simulator traffic.
@@ -64,7 +62,7 @@ npm run build
 
 `challenge:smoke` exercises order idempotency, signed payment, READY dispatch, offer acceptance, pickup, delivery, customer support tool calls, and admin delay classification. `challenge:dispatch-races` requires the web app and MongoDB but invokes concurrent dispatch claims itself; it verifies a single offer/assignment per order, paired batch acceptance, and rider capacity under parallel acceptance, then deletes its test data.
 
-`challenge:simulate` defaults to 200 orders and 100 riders. It creates and pays for READY orders, moves rider locations every five seconds, accepts offers, simulates deliveries, and runs for 180 seconds after order creation. Override `ORDERS`, `RIDERS`, `SIMULATION_SECONDS`, and `DELIVERY_SECONDS` as needed. Keep the dispatch worker running during the simulation.
+`challenge:simulate` defaults to 200 orders and 100 riders. It creates and pays for READY orders, moves rider locations every five seconds, accepts offers, simulates deliveries, and runs for 180 seconds after order creation. Override `ORDERS`, `RIDERS`, `SIMULATION_SECONDS`, and `DELIVERY_SECONDS` as needed. The simulator's backend requests trigger dispatch passes; a local continuous worker can also be used optionally.
 
 ## Required endpoints
 
@@ -146,7 +144,7 @@ Set `STRIPE_WEBHOOK_SECRET=whsec_aiopen_r2_test` for the challenge deployment. `
 - Order state machine and idempotency: implemented
 - Rider location pings and 60-second offline threshold: implemented
 - MongoDB-backed order, actor, offer, reservation, location, and payment-event persistence: implemented
-- Asynchronous nearest-rider dispatch worker with 30-second offers: implemented
+- Asynchronous nearest-rider dispatch with 30-second offers: implemented
 - Two-order same-restaurant batching with a shared rider acceptance lease: implemented
 - Surge-aware dispatch queue priority using local READY-order and available-rider pressure: implemented
 - MongoDB-backed shared API rate limits with standard 429 responses: implemented

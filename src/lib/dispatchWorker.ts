@@ -23,9 +23,12 @@ const JOB_LEASE_MS = 15_000;
 const RETRY_DELAY_MS = 5_000;
 const SURGE_CANDIDATE_LIMIT = 200;
 const BATCH_CANDIDATE_LIMIT = 100;
+const REQUEST_TICK_BATCH_SIZE = 25;
+const REQUEST_TICK_DISPATCH_CONCURRENCY = 4;
 
 type ClaimedOrder = { order: ChallengeOrder; leaseId: string };
 type CapacityReservation = { orderId: string; reservationId: string };
+let activeRequestDispatchTick: Promise<void> | null = null;
 
 async function chooseQueuedOrder(now: Date): Promise<ChallengeOrder | undefined> {
   const { orders, locations, actors, reservations } = await challengeCollections();
@@ -391,14 +394,14 @@ export async function dispatchOneOrder(): Promise<boolean> {
   return true;
 }
 
-export async function expireDueOffers(): Promise<void> {
+export async function expireDueOffers(batchSize = 200): Promise<void> {
   const { offers, orders, reservations } = await challengeCollections();
   const now = new Date();
   const due = await offers.find({
     status: "PENDING",
     batchId: { $exists: false },
     expiresAt: { $lte: now },
-  }).limit(200).toArray();
+  }).limit(batchSize).toArray();
   for (const offer of due) {
     const expired = await offers.updateOne(
       { _id: offer._id, status: "PENDING", expiresAt: { $lte: now } },
@@ -430,13 +433,13 @@ export async function expireDueOffers(): Promise<void> {
   }
 }
 
-export async function recoverAcceptingOffers(): Promise<void> {
+export async function recoverAcceptingOffers(batchSize = 200): Promise<void> {
   const { offers, orders, reservations } = await challengeCollections();
   const expiredClaims = await offers.find({
     status: "ACCEPTING",
     batchId: { $exists: false },
     claimLeaseUntil: { $lte: new Date() },
-  }).limit(200).toArray();
+  }).limit(batchSize).toArray();
   for (const offer of expiredClaims) {
     const order = await orders.findOne({ _id: offer.orderId });
     if (order?.riderId === offer.riderId) {
@@ -483,13 +486,13 @@ export async function recoverAcceptingOffers(): Promise<void> {
   }
 }
 
-export async function repairReservations(): Promise<void> {
+export async function repairReservations(batchSize = 200): Promise<void> {
   const { orders, offers, reservations } = await challengeCollections();
   const now = new Date();
   const expired = await reservations.find({
     active: true,
     createdAt: { $lte: new Date(now.getTime() - JOB_LEASE_MS * 2) },
-  }).limit(200).toArray();
+  }).limit(batchSize).toArray();
   for (const reservation of expired) {
     const order = await orders.findOne({ _id: reservation.orderId });
     if (order?.riderId === reservation.riderId &&
@@ -510,6 +513,37 @@ export async function repairReservations(): Promise<void> {
   }
 }
 
+async function runDispatchPass(batchSize: number, concurrency: number): Promise<boolean> {
+  await recoverDispatchBatches(batchSize);
+  await expireDueOffers(batchSize);
+  await recoverAcceptingOffers(batchSize);
+  await repairReservations(batchSize);
+  const worked = await Promise.all(Array.from({ length: concurrency }, () => dispatchOneOrder()));
+  return worked.some(Boolean);
+}
+
+export function runDispatchTick(): Promise<void> {
+  if (activeRequestDispatchTick) return activeRequestDispatchTick;
+
+  const tick = (async () => {
+    try {
+      await runDispatchPass(REQUEST_TICK_BATCH_SIZE, REQUEST_TICK_DISPATCH_CONCURRENCY);
+      const { dispatchHeartbeats } = await challengeCollections();
+      await dispatchHeartbeats.updateOne(
+        { _id: "dispatch" },
+        { $set: { updatedAt: new Date() } },
+        { upsert: true },
+      );
+    } catch (error) {
+      console.error("Event-driven dispatch tick failed:", error);
+    }
+  })().finally(() => {
+    activeRequestDispatchTick = null;
+  });
+  activeRequestDispatchTick = tick;
+  return tick;
+}
+
 export async function runDispatchWorker() {
   const { db, dispatchHeartbeats } = await challengeCollections();
   console.log(`Tomato Live dispatch worker connected to ${db.databaseName}`);
@@ -525,12 +559,8 @@ export async function runDispatchWorker() {
         );
         nextHeartbeatAt = now.getTime() + 5_000;
       }
-      await recoverDispatchBatches();
-      await expireDueOffers();
-      await recoverAcceptingOffers();
-      await repairReservations();
-      const worked = await Promise.all(Array.from({ length: 8 }, () => dispatchOneOrder()));
-      if (!worked.some(Boolean)) await new Promise(resolve => setTimeout(resolve, 250));
+      const worked = await runDispatchPass(200, 8);
+      if (!worked) await new Promise(resolve => setTimeout(resolve, 250));
     } catch (error) {
       console.error("Dispatch worker cycle failed:", error);
       await new Promise(resolve => setTimeout(resolve, 1000));

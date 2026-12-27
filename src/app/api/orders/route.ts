@@ -9,6 +9,7 @@ import {
   locationCell,
 } from "@/lib/challengeDb";
 import { actorRateLimitIdentity, enforceRateLimit } from "@/lib/rateLimit";
+import { runDispatchTick } from "@/lib/dispatchWorker";
 
 export async function GET(req: NextRequest) {
   const actor = authActor(req);
@@ -16,6 +17,7 @@ export async function GET(req: NextRequest) {
   const limited = await enforceRateLimit(actorRateLimitIdentity(actor.id), 300);
   if (limited) return limited;
 
+  await runDispatchTick();
   const { orders: orderCollection } = await challengeCollections();
   const scope = actor.role === "admin" ? {} :
     actor.role === "customer" ? { customerId: actor.id } :
