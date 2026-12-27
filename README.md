@@ -31,6 +31,11 @@ Set `ENABLE_EVAL_ACTORS=true` to enable the evaluation actor and demo workspace 
 Set `STRIPE_WEBHOOK_SECRET=whsec_aiopen_r2_test` for signed mock payment tests.
 The UI's demo admin and simulated payment routes are also gated by `ENABLE_EVAL_ACTORS`.
 The dispatch worker is required for READY orders to receive rider offers; it processes durable MongoDB dispatch jobs independently of HTTP requests. The dashboard reports whether its heartbeat is fresh, and Live mode checks worker health before creating an order. In Manual mode, a READY order first receives a 30-second offer; it is assigned only after the offered rider accepts. Use the Rider selector to find which demo rider has the current offer.
+
+### Vercel deployment
+
+Use a MongoDB Atlas URI for `MONGODB_URI`; localhost addresses are not reachable from Vercel. Configure `SECRET`, `JWT_SECRET`, and `NEXTAUTH_URL` in the Vercel project environment. Set `ENABLE_EVAL_ACTORS=true` only when the public demo/test actor routes are needed. Vercel does not run the continuous dispatch worker, so host `npm run worker:dispatch` as a separate background process (for example, on Render or Railway) with the same `MONGODB_URI`.
+
 Compatible READY orders from the same restaurant can be offered together when pickups are within 500 m, drop-offs are within 1 km, and a rider has capacity for both. Accepting either offer assigns both orders to that rider. Dispatch prioritizes local zones by READY-order pressure relative to fresh riders with available capacity, while selecting the nearest eligible rider within the dispatch radius.
 Challenge API limits are shared across instances: 300 requests per minute per authenticated actor, 10 per minute per IP for evaluation actor creation, 30 per minute per IP for the demo workspace, and 300 per minute per IP for signed payment webhooks. Limited requests return the standard error body with HTTP 429 and a `Retry-After` header. These limits allow the default simulator traffic.
 

@@ -52,10 +52,19 @@ async function api(path: string, token?: string, options: RequestInit & { json?:
     headers: requestHeaders,
     ...(json !== undefined ? { body: JSON.stringify(json) } : {}),
   })
-  const data = await response.json()
+  const responseText = await response.text()
+  let data
+  try {
+    data = responseText ? JSON.parse(responseText) : null
+  } catch {
+    throw new Error(response.ok
+      ? 'The server returned an invalid response.'
+      : `Request failed (${response.status}); the server returned a non-JSON response.`)
+  }
   if (!response.ok) {
     throw new Error(data?.error?.message || `Request failed (${response.status})`)
   }
+  if (data === null) throw new Error(`Request failed (${response.status}): the server returned an empty response.`)
   return data
 }
 
